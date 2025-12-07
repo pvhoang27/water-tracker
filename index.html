@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>App Nhắc Uống Nước</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        /* PHẦN 1: CSS - TRANG TRÍ GIAO DIỆN */
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: #f0f4f8;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            width: 350px;
+            text-align: center;
+        }
+
+        h1 { color: #2c3e50; font-size: 24px; margin-bottom: 5px; }
+        
+        .progress-circle {
+            width: 150px;
+            height: 150px;
+            background: #e3f2fd;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 20px auto;
+            border: 5px solid #2196f3;
+            flex-direction: column;
+        }
+
+        .amount { font-size: 28px; font-weight: bold; color: #1976d2; }
+        .goal { font-size: 14px; color: #78909c; }
+
+        .buttons { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; }
+        
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        .btn-add { background-color: #2196f3; color: white; }
+        .btn-add:hover { background-color: #1976d2; }
+        
+        .btn-reset { background-color: #ffcdd2; color: #c62828; margin-top: 10px; width: 100%;}
+
+        /* Khu vực hiển thị biểu đồ */
+        .chart-container {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px dashed #ccc;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>💧 Water Tracker</h1>
+        <p>Hôm nay bạn đã uống:</p>
+
+        <div class="progress-circle">
+            <span class="amount" id="currentAmount">0</span>
+            <span class="goal">/ 2000 ml</span>
+        </div>
+
+        <div class="buttons">
+            <button class="btn-add" onclick="addWater(200)">+200ml</button>
+            <button class="btn-add" onclick="addWater(500)">+500ml</button>
+        </div>
+
+        <div class="chart-container">
+            <canvas id="waterChart"></canvas>
+        </div>
+
+        <button class="btn-reset" onclick="resetData()">⚠️ Reset Dữ Liệu</button>
+    </div>
+
+    <script>
+        /* PHẦN 2: JAVASCRIPT - XỬ LÝ LOGIC */
+        
+        // Cấu hình
+        const GOAL = 2000;
+        let currentWater = 0;
+        let myChart = null; // Biến để chứa biểu đồ
+
+        // 1. KHI MỞ APP LÊN: Chạy hàm này đầu tiên
+        window.onload = function() {
+            checkNewDay(); // Kiểm tra xem đã sang ngày mới chưa
+            loadData();    // Tải dữ liệu từ bộ nhớ
+            updateUI();    // Cập nhật giao diện
+            initNotification(); // Khởi tạo chế độ thông báo
+            renderChart(); // Vẽ biểu đồ
+        };
+
+        // 2. HÀM UỐNG NƯỚC
+        function addWater(amount) {
+            currentWater += amount;
+            saveData(); // Lưu ngay vào bộ nhớ
+            updateUI();
+            updateChartData(); // Cập nhật biểu đồ ngay lập tức
+        }
+
+        // 3. HÀM CẬP NHẬT GIAO DIỆN (UI)
+        function updateUI() {
+            document.getElementById('currentAmount').innerText = currentWater;
+        }
+
+        // 4. LƯU DỮ LIỆU VÀO LOCALSTORAGE
+        function saveData() {
+            const today = new Date().toLocaleDateString('vi-VN'); // Lấy ngày hôm nay (VD: 7/12/2025)
+            
+            // Lưu lượng nước hiện tại
+            localStorage.setItem('currentWater', currentWater);
+            localStorage.setItem('lastDate', today);
+
+            // Lưu lịch sử để vẽ biểu đồ
+            let history = JSON.parse(localStorage.getItem('history')) || {};
+            history[today] = currentWater; // Gán dữ liệu hôm nay
+            localStorage.setItem('history', JSON.stringify(history));
+        }
+
+        // 5. TẢI DỮ LIỆU CŨ
+        function loadData() {
+            const savedWater = localStorage.getItem('currentWater');
+            if (savedWater) {
+                currentWater = parseInt(savedWater);
+            }
+        }
+
+        // 6. KIỂM TRA NGÀY MỚI (Logic reset)
+        function checkNewDay() {
+            const today = new Date().toLocaleDateString('vi-VN');
+            const lastDate = localStorage.getItem('lastDate');
+
+            // Nếu ngày lưu trong máy KHÁC ngày hôm nay => Reset về 0
+            if (lastDate && lastDate !== today) {
+                currentWater = 0;
+                localStorage.setItem('currentWater', 0);
+                alert("Chào ngày mới! Số nước đã được reset về 0.");
+            }
+        }
+
+        // 7. VẼ BIỂU ĐỒ (Dùng Chart.js)
+        function renderChart() {
+            const ctx = document.getElementById('waterChart').getContext('2d');
+            const history = JSON.parse(localStorage.getItem('history')) || {};
+
+            // Lấy dữ liệu từ object history tách ra 2 mảng: Ngày và Lượng nước
+            const labels = Object.keys(history).slice(-7); // Chỉ lấy 7 ngày gần nhất
+            const data = Object.values(history).slice(-7);
+
+            myChart = new Chart(ctx, {
+                type: 'bar', // Loại biểu đồ cột
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Lịch sử (ml)',
+                        data: data,
+                        backgroundColor: '#2196f3',
+                        borderRadius: 5
+                    }]
+                },
+                options: {
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        // Cập nhật biểu đồ khi uống thêm nước
+        function updateChartData() {
+            const history = JSON.parse(localStorage.getItem('history')) || {};
+            const labels = Object.keys(history).slice(-7);
+            const data = Object.values(history).slice(-7);
+
+            myChart.data.labels = labels;
+            myChart.data.datasets[0].data = data;
+            myChart.update();
+        }
+
+        // 8. TÍNH NĂNG THÔNG BÁO (Logic cơ bản)
+        function initNotification() {
+            // Cứ 60 phút (3600000ms) nhắc 1 lần
+            // Để test nhanh, bạn có thể chỉnh số này nhỏ lại (ví dụ 5000ms = 5 giây)
+            setInterval(() => {
+                // Kiểm tra điều kiện (ví dụ: chưa uống đủ)
+                if (currentWater < GOAL) {
+                    alert("🔔 Đã 1 tiếng trôi qua! Nhớ uống nước nhé bạn ơi!");
+                }
+            }, 3600000); 
+        }
+
+        // Hàm xóa sạch dữ liệu (để test lại từ đầu)
+        function resetData() {
+            if(confirm("Bạn có chắc muốn xóa toàn bộ dữ liệu?")) {
+                localStorage.clear();
+                location.reload();
+            }
+        }
+
+    </script>
+</body>
+</html>
